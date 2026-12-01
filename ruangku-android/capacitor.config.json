@@ -1,7 +1,0 @@
-{
-  "appId": "org.ortax.ruangku",
-  "appName": "RuangKu",
-  "webDir": "www",
-  "backgroundColor": "#0f172a",
-  "android": { "allowMixedContent": false }
-}
