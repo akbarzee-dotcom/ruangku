@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <script src="./native-bridge.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>RuangKu - Rancang Ruanganmu dalam 3D</title>
+    <meta name="description" content="RuangKu: rancang denah dan interior rumahmu dalam 2D & 3D, langsung dari browser atau ponsel.">
+    <meta name="theme-color" content="#0f172a">
+    <!-- iOS / Android: tampil seperti aplikasi saat dipasang ke layar utama -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="RuangKu">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <link rel="icon" type="image/png" href="./icons/favicon-64.png">
+    <!-- Three.js r128 (lokal, tanpa CDN) -->
+    <script src="./vendor/three.min.js"></script>
+    <script src="./vendor/OrbitControls.js"></script>
+    <script src="./vendor/SVGLoader.js"></script>
+    <!-- Konfigurasi Firebase (isi sendiri, lihat README). Dibiarkan kosong = tanpa login, hanya mode tamu. -->
+    <script src="./firebase-config.js"></script>
+    <!-- Tailwind (dibangun saat build), font Inter lokal, layar pembuka, akun, dan pendaftaran PWA -->
+    <style>body{-webkit-user-select:none;user-select:none;background-color:#0f172a;font-family:Inter,sans-serif;overflow:hidden}::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-track{background:#1e293b}::-webkit-scrollbar-thumb{background:#475569;border-radius:9999px}::-webkit-scrollbar-thumb:hover{background:#64748b}canvas{touch-action:none;display:block}body{height:100dvh!important}@media (width<=767px){body.sidebar-open #left-sidebar{transform:translate(0)}#inspector-panel{width:auto!important;max-height:46vh!important;inset:auto 8px 8px!important}#floating-top{max-width:calc(100% - 16px);top:8px}#room-popup{max-height:40vh;overflow-y:auto}.radial-action-btn{width:38px;height:38px}header{gap:6px}#toast-box{max-width:calc(100% - 24px)}}.radial-popup-ring{pointer-events:none;z-index:25;border-radius:9999px;width:156px;height:156px;position:absolute;transform:translate(-50%,-50%)}.radial-action-btn{color:#1e293b;pointer-events:auto;cursor:pointer;background:#fffffff7;border:1.5px solid #cbd5e1;border-radius:9999px;justify-content:center;align-items:center;width:34px;height:34px;font-size:13px;font-weight:600;transition:transform .14s,background-color .14s,border-color .14s,color .14s;display:flex;position:absolute;box-shadow:0 8px 20px -4px #0206178c}.radial-action-btn:hover{color:#0284c7;background:#f8fafc;border-color:#22d3ee;transform:translate(-50%,-50%)scale(1.12)}.radial-action-btn.danger:hover{color:#e11d48;background:#fff1f2;border-color:#f43f5e}</style>
+  <script type="module" crossorigin src="./assets/index-BEakb_m5.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CtiQwkZn.css">
+<link rel="manifest" href="./manifest.webmanifest"></head>
+<body class="text-slate-100 flex flex-col h-screen w-screen">
+
+    <!-- ==================== LAYAR PEMBUKA RUANGKU ==================== -->
+    <div id="welcome" role="dialog" aria-label="Selamat datang di RuangKu">
+        <div class="wl-grid"></div>
+        <button type="button" class="wl-skip">Lewati ›</button>
+
+        <div id="wl-room-host" aria-hidden="true"></div>
+
+        <div class="wl-brand">
+            <div class="wl-mark"><img src="./brand/ruangku-mark.png" alt="" draggable="false"></div>
+            <div class="wl-name">Ruang<span>Ku</span></div>
+        </div>
+        <p class="wl-tag">Rancang ruanganmu dalam 3D</p>
+
+        <div class="wl-actions">
+            <button id="wl-continue" type="button" class="wl-btn wl-primary hidden">Lanjutkan proyek terakhir</button>
+            <button id="wl-new" type="button" class="wl-btn">Mulai proyek baru</button>
+            <div class="wl-chips" aria-label="Mulai dari template">
+                <button type="button" class="wl-chip" data-template="living">Ruang Tamu</button>
+                <button type="button" class="wl-chip" data-template="bedroom">Kamar Tidur</button>
+                <button type="button" class="wl-chip" data-template="studio">Studio</button>
+            </div>
+            <div id="wl-account" class="hidden flex flex-col items-center gap-1.5 w-full">
+                <button id="wl-login" type="button" class="wl-btn">Masuk untuk menyimpan proyek di akun</button>
+                <p id="wl-user" class="wl-user hidden"></p>
+            </div>
+            <p class="wl-small">Tanpa masuk pun bisa langsung mencoba. Proyek tersimpan di perangkat ini.</p>
+        </div>
+    </div>
+
+    <!-- ==================== TOP TOOLBAR ==================== -->
+    <header class="h-14 bg-slate-900 border-b border-slate-800 px-3 sm:px-5 flex items-center justify-between z-20 shrink-0">
+        <!-- Brand Logo & Title -->
+        <div class="flex items-center gap-2.5">
+            <!-- Tombol menu katalog (hanya di layar kecil) -->
+            <button id="btn-sidebar" type="button" onclick="toggleSidebar()" aria-label="Buka katalog dan alat" class="md:hidden p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <!-- Logo RuangKu: tanda kubus di atas kotak terang agar jelas di header gelap -->
+            <div class="hidden sm:flex w-9 h-9 rounded-xl bg-slate-50 items-center justify-center shadow-lg shadow-black/30 shrink-0">
+                <img src="./brand/ruangku-mark.png" alt="RuangKu" width="28" height="28" class="w-7 h-7 object-contain" draggable="false">
+            </div>
+            <div class="hidden sm:block leading-none">
+                <h1 class="font-extrabold text-base sm:text-lg tracking-tight leading-none whitespace-nowrap"><span class="text-white">Ruang</span><span style="color:#3b8ef5">Ku</span></h1>
+                <span class="hidden lg:block mt-1 text-[10px] text-slate-400 font-medium tracking-wide whitespace-nowrap">Rancang ruanganmu dalam 3D</span>
+            </div>
+        </div>
+
+        <!-- View Mode Switcher -->
+        <div class="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/70">
+            <button type="button" id="btn-mode-2d" onclick="setViewMode('2d')" class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-400 hover:text-white">
+                Mode 2D <span class="hidden md:inline">(Denah)</span>
+            </button>
+            <button type="button" id="btn-mode-split" onclick="setViewMode('split')" class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-indigo-600 text-white shadow">
+                Split View <span class="hidden md:inline">(2D + 3D)</span>
+            </button>
+            <button type="button" id="btn-mode-3d" onclick="setViewMode('3d')" class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-400 hover:text-white">
+                Mode 3D <span class="hidden md:inline">(Visual)</span>
+            </button>
+        </div>
+
+        <!-- Undo/Redo, Preset Layouts & Export -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
+            <!-- Status simpan otomatis (di perangkat ini) -->
+            <span id="save-status" class="hidden md:flex items-center gap-1.5 text-[11px] text-slate-400 whitespace-nowrap cursor-help" title="Tersimpan otomatis di perangkat ini">
+                <span id="save-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span id="save-status-text" class="hidden xl:inline">Tersimpan otomatis</span>
+            </span>
+            <!-- Undo & Redo Buttons -->
+            <div class="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5">
+                <button type="button" id="btn-undo" onclick="undo()" title="Undo (Ctrl+Z)" disabled class="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a6 6 0 010 12h-3M3 10l4-4m-4 4l4 4" />
+                    </svg>
+                </button>
+                <button type="button" id="btn-redo" onclick="redo()" title="Redo (Ctrl+Y)" disabled class="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-35 disabled:pointer-events-none transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a6 6 0 000 12h3m7-12l-4-4m4 4l-4 4" />
+                    </svg>
+                </button>
+            </div>
+
+            <div class="hidden md:flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1">
+                <span class="text-xs text-slate-400">Template:</span>
+                <select id="preset-select" onchange="loadPreset(this.value)" class="bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer">
+                    <option value="living" class="bg-slate-800">Ruang Tamu</option>
+                    <option value="bedroom" class="bg-slate-800">Kamar Tidur</option>
+                    <option value="studio" class="bg-slate-800">Apartemen Studio</option>
+                    <option value="empty" class="bg-slate-800">Kosongkan Denah</option>
+                </select>
+            </div>
+
+            <button type="button" onclick="triggerJSONImport()" title="Impor Data JSON" class="max-md:hidden p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M16 8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                <span class="hidden lg:inline">Impor JSON</span>
+            </button>
+            <input id="json-import-input" type="file" accept=".json,application/json" onchange="handleJSONImport(event)" class="hidden">
+            <div class="relative max-md:hidden">
+                <button id="btn-360" type="button" onclick="toggle360Menu()" title="Ekspor 360°" class="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                    <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5"/><path d="M12 3v18"/></svg>
+                    <span class="hidden lg:inline">360°</span>
+                </button>
+                <div id="menu-360" class="hidden absolute right-0 top-full mt-2 w-64 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-50">
+                    <button type="button" onclick="exportPanorama360()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 transition">
+                        <span class="block text-xs font-semibold text-white">360° Panorama</span>
+                        <span class="block text-[10px] text-slate-400">Gambar 4096×2048 dari dalam ruangan terpilih</span>
+                    </button>
+                    <button type="button" onclick="exportWalkthrough360()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 transition">
+                        <span class="block text-xs font-semibold text-white">360° Walkthrough</span>
+                        <span class="block text-[10px] text-slate-400">Video tur otomatis antar ruangan</span>
+                    </button>
+                </div>
+            </div>
+            <button type="button" onclick="exportPNG()" title="Simpan gambar (PNG)" class="max-md:hidden p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4-4a3 3 0 014 0l4 4m-2-2l1-1a3 3 0 014 0l2 2M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" />
+                </svg>
+                <span class="hidden lg:inline">PNG</span>
+            </button>
+            <button type="button" onclick="exportJSON()" title="Ekspor Data JSON" class="max-md:hidden p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span class="hidden lg:inline">Ekspor JSON</span>
+            </button>
+
+            <!-- Tombol akun: muncul otomatis bila Firebase sudah dikonfigurasi -->
+            <button id="btn-account" type="button" class="hidden max-md:hidden items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-100 transition"><span>Masuk</span></button>
+            <button id="btn-install" type="button" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-xs font-semibold text-emerald-200 transition">Pasang</button>
+
+            <!-- Menu "lainnya" untuk layar kecil: mengumpulkan impor/ekspor -->
+            <div class="relative md:hidden">
+                <button id="btn-more" type="button" onclick="toggleMoreMenu()" aria-label="Menu lainnya" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                </button>
+                <div id="menu-more" class="hidden absolute right-0 top-full mt-2 w-56 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-50">
+                    <button id="menu-account" type="button" class="hidden w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-xs font-semibold text-cyan-200">Akun &amp; proyek saya</button>
+                    <button type="button" onclick="toggleMoreMenu(false); triggerJSONImport()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-xs font-medium text-slate-100">Impor JSON</button>
+                    <button type="button" onclick="toggleMoreMenu(false); exportJSON()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-xs font-medium text-slate-100">Ekspor JSON</button>
+                    <button type="button" onclick="toggleMoreMenu(false); exportPNG()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-xs font-medium text-slate-100">Simpan gambar (PNG)</button>
+                    <button type="button" onclick="toggleMoreMenu(false); exportPanorama360()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-xs font-medium text-slate-100">360° Panorama</button>
+                    <button type="button" onclick="toggleMoreMenu(false); exportWalkthrough360()" class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 text-xs font-medium text-slate-100">360° Walkthrough (video)</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Latar gelap saat katalog terbuka di layar kecil -->
+    <div id="sidebar-backdrop" onclick="toggleSidebar(false)" class="hidden fixed inset-0 top-14 bg-black/50 z-40 md:hidden"></div>
+
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <div class="flex-1 flex overflow-hidden relative">
+
+        <!-- LEFT SIDEBAR: ALAT & KATALOG -->
+        <aside id="left-sidebar" class="max-md:fixed max-md:top-14 max-md:bottom-0 max-md:left-0 max-md:z-50 max-md:w-[86vw] max-md:max-w-xs max-md:-translate-x-full max-md:transition-transform max-md:shadow-2xl w-64 sm:w-72 md:w-72 bg-slate-900 border-r border-slate-800 flex flex-col z-10 shrink-0 overflow-y-auto">
+
+            <!-- Mobile Preset Selector -->
+            <div class="sm:hidden p-3 border-b border-slate-800">
+                <label class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Pilih Template Ruangan</label>
+                <select onchange="loadPreset(this.value)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white">
+                    <option value="living">Ruang Tamu</option>
+                    <option value="bedroom">Kamar Tidur</option>
+                    <option value="studio">Apartemen Studio</option>
+                    <option value="empty">Kosongkan Denah</option>
+                </select>
+            </div>
+
+            <!-- Section 1: Alat Gambar 2D -->
+            <div class="p-3.5 border-b border-slate-800">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h2 class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Alat Gambar (2D)</h2>
+                    <span class="text-[10px] text-slate-500">Grid: 0.5m</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" id="tool-select" onclick="setTool('select')" class="tool-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-indigo-500 bg-indigo-500/15 text-indigo-300 transition">
+                        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5" />
+                        </svg>
+                        <span class="text-xs font-medium">Pilih / Geser</span>
+                    </button>
+                    <button type="button" id="tool-wall" onclick="setTool('wall')" class="tool-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-slate-800 bg-slate-800/60 hover:bg-slate-800 text-slate-300 transition">
+                        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6z" />
+                        </svg>
+                        <span class="text-xs font-medium">Gambar Dinding</span>
+                    </button>
+                    <button type="button" id="tool-door" onclick="setTool('door')" class="tool-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-slate-800 bg-slate-800/60 hover:bg-slate-800 text-slate-300 transition">
+                        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v18m0-18h8a2 2 0 012 2v14a2 2 0 01-2 2H8m4-9h.01" />
+                        </svg>
+                        <span class="text-xs font-medium">Tambah Pintu</span>
+                    </button>
+                    <button type="button" id="tool-window" onclick="setTool('window')" class="tool-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-slate-800 bg-slate-800/60 hover:bg-slate-800 text-slate-300 transition">
+                        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm8-2v16M4 12h16" />
+                        </svg>
+                        <span class="text-xs font-medium">Tambah Jendela</span>
+                    </button>
+                </div>
+                <div id="wall-shape-panel" class="hidden mt-2.5 p-2 rounded-xl bg-slate-800/60 border border-slate-700/60">
+                    <span class="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Bentuk dinding</span>
+                    <div class="flex gap-1">
+                        <button type="button" id="shape-straight" onclick="setWallShape('straight')">Lurus</button>
+                        <button type="button" id="shape-arc" onclick="setWallShape('arc')">Lengkung</button>
+                        <button type="button" id="shape-circle" onclick="setWallShape('circle')">Lingkaran</button>
+                        <button type="button" id="shape-round" onclick="setWallShape('round')">Persegi bulat</button>
+                    </div>
+                    <div id="corner-radius-row" class="hidden mt-2">
+                        <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+                            <span>Kebulatan sudut</span><span id="corner-radius-val" class="text-cyan-300 font-semibold">1.0 m</span>
+                        </div>
+                        <input type="range" min="0.3" max="5" step="0.1" value="1" oninput="setCornerRadius(this.value)" class="w-full accent-cyan-400">
+                    </div>
+                </div>
+                <p id="tool-hint" class="mt-2.5 text-[11px] text-slate-400 bg-slate-800/70 p-2 rounded-lg border border-slate-700/50 leading-relaxed">
+                    Klik objek atau titik sudut dinding untuk menggeser. Scroll untuk zoom.
+                </p>
+            </div>
+
+            <!-- Section 1b: Katalog Konstruksi (pintu, jendela, atap, pagar) -->
+            <div class="p-3.5 border-b border-slate-800">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h2 class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Konstruksi</h2>
+                </div>
+                <input id="construction-search" type="search" placeholder="Cari: toilet, kompor, tangga…" oninput="onConstructionSearch(this.value)" class="w-full mb-2 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/60">
+                <div id="construction-cats" class="grid grid-cols-2 gap-2"></div>
+                <div id="construction-variants" class="hidden mt-2.5"></div>
+            </div>
+
+            <!-- Section 2: Katalog Furnitur & Upload SVG -->
+            <div class="p-3.5 border-b border-slate-800">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h2 class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Katalog Furnitur</h2>
+                </div>
+                <div class="mb-2.5 p-2 rounded-xl bg-cyan-950/30 border border-cyan-500/30">
+                    <span class="text-[10px] font-semibold text-cyan-300 block mb-1">Upload aset SVG</span>
+                    <select id="svg-kind" class="w-full mb-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white focus:outline-none">
+                        <option value="furniture-sprite">Furnitur ilustrasi (isometrik / depan)</option>
+                        <option value="furniture">Furnitur denah (tampak atas)</option>
+                        <option value="door-front">Pintu (tampak depan)</option>
+                        <option value="window-front">Jendela (tampak depan)</option>
+                        <option value="door-top">Pintu (simbol denah atas)</option>
+                        <option value="window-top">Jendela (simbol denah atas)</option>
+                    </select>
+                    <button type="button" onclick="triggerSVGUpload()" class="w-full px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-semibold text-cyan-300 transition">
+                        + Pilih file SVG
+                    </button>
+                    <input id="svg-upload-input" type="file" accept=".svg,image/svg+xml" multiple onchange="handleSVGUpload(event)" class="hidden">
+                </div>
+                <div id="opening-svg-section" class="hidden mb-2.5">
+                    <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Pintu &amp; Jendela SVG</span>
+                    <div id="opening-catalog-grid" class="grid grid-cols-2 gap-2"></div>
+                </div>
+                <div id="furniture-catalog-grid" class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="addFurniture('sofa')" class="flex flex-col items-center p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition text-center group">
+                        <span class="text-xl mb-1 group-hover:scale-110 transition-transform">🛋️</span>
+                        <span class="text-xs font-medium text-slate-200">Sofa Minimalis</span>
+                        <span class="text-[10px] text-slate-400">2.0m × 0.9m</span>
+                    </button>
+                    <button type="button" onclick="addFurniture('table')" class="flex flex-col items-center p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition text-center group">
+                        <span class="text-xl mb-1 group-hover:scale-110 transition-transform">🪵</span>
+                        <span class="text-xs font-medium text-slate-200">Meja Tamu</span>
+                        <span class="text-[10px] text-slate-400">1.2m × 0.6m</span>
+                    </button>
+                    <button type="button" onclick="addFurniture('bed')" class="flex flex-col items-center p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition text-center group">
+                        <span class="text-xl mb-1 group-hover:scale-110 transition-transform">🛏️</span>
+                        <span class="text-xs font-medium text-slate-200">Tempat Tidur</span>
+                        <span class="text-[10px] text-slate-400">1.8m × 2.0m</span>
+                    </button>
+                    <button type="button" onclick="addFurniture('wardrobe')" class="flex flex-col items-center p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition text-center group">
+                        <span class="text-xl mb-1 group-hover:scale-110 transition-transform">🚪</span>
+                        <span class="text-xs font-medium text-slate-200">Lemari Pakaian</span>
+                        <span class="text-[10px] text-slate-400">1.5m × 0.6m</span>
+                    </button>
+                    <button type="button" onclick="addFurniture('desk')" class="flex flex-col items-center p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition text-center group">
+                        <span class="text-xl mb-1 group-hover:scale-110 transition-transform">💻</span>
+                        <span class="text-xs font-medium text-slate-200">Meja &amp; Kursi</span>
+                        <span class="text-[10px] text-slate-400">1.4m × 0.8m</span>
+                    </button>
+                    <button type="button" onclick="addFurniture('plant')" class="flex flex-col items-center p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition text-center group">
+                        <span class="text-xl mb-1 group-hover:scale-110 transition-transform">🪴</span>
+                        <span class="text-xs font-medium text-slate-200">Tanaman Hias</span>
+                        <span class="text-[10px] text-slate-400">0.5m × 0.5m</span>
+                    </button>
+                    <button type="button" onclick="addFurniture('rug')" class="col-span-2 flex items-center justify-center gap-2.5 p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-500/50 transition group">
+                        <span class="text-lg group-hover:scale-110 transition-transform">🧶</span>
+                        <div class="text-left">
+                            <span class="text-xs font-medium text-slate-200 block">Karpet Ruang Tamu</span>
+                            <span class="text-[10px] text-slate-400">2.4m × 1.6m</span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Section 3: Material, Elevasi Lantai & Warna -->
+            <div class="p-3.5 space-y-3">
+                <h2 class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Material &amp; Lantai</h2>
+
+                <!-- Warna Dinding -->
+                <div>
+                    <span class="text-xs text-slate-300 block mb-1.5">Cat Dinding</span>
+                    <div class="grid grid-cols-4 gap-2">
+                        <button type="button" onclick="setWallColor('#f8fafc', 'Putih Gading', this)" title="Putih Gading" class="wall-color-btn h-8 rounded-lg border-2 border-cyan-400 shadow-inner" style="background-color: #f8fafc;"></button>
+                        <button type="button" onclick="setWallColor('#cbd5e1', 'Abu-abu Hangat', this)" title="Abu-abu Hangat" class="wall-color-btn h-8 rounded-lg border-2 border-transparent hover:border-slate-400" style="background-color: #cbd5e1;"></button>
+                        <button type="button" onclick="setWallColor('#a3b899', 'Sage Green', this)" title="Sage Green" class="wall-color-btn h-8 rounded-lg border-2 border-transparent hover:border-slate-400" style="background-color: #a3b899;"></button>
+                        <button type="button" onclick="setWallColor('#334155', 'Biru Navy Slate', this)" title="Biru Navy Slate" class="wall-color-btn h-8 rounded-lg border-2 border-transparent hover:border-slate-400" style="background-color: #334155;"></button>
+                    </div>
+                </div>
+
+                <!-- Motif Lantai -->
+                <div>
+                    <span class="text-xs text-slate-300 block mb-1.5">Motif Lantai <span id="floor-scope-hint" class="text-[10px] text-slate-500">(semua ruangan)</span></span>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button type="button" onclick="setFloorType('wood')" id="floor-wood" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-indigo-600 text-white border border-indigo-400">Kayu Oak</button>
+                        <button type="button" onclick="setFloorType('walnut')" id="floor-walnut" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Kayu Walnut</button>
+                        <button type="button" onclick="setFloorType('parquet')" id="floor-parquet" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Parket</button>
+                        <button type="button" onclick="setFloorType('tile')" id="floor-tile" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Keramik</button>
+                        <button type="button" onclick="setFloorType('concrete')" id="floor-concrete" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Beton</button>
+                        <button type="button" onclick="setFloorType('marble')" id="floor-marble" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Marmer Putih</button>
+                        <button type="button" onclick="setFloorType('marble_black')" id="floor-marble_black" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Marmer Hitam</button>
+                        <button type="button" onclick="setFloorType('terrazzo')" id="floor-terrazzo" class="floor-btn py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Teraso</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 4: Material dari gambar (wallpaper / pola lantai) -->
+            <div class="p-3.5 border-t border-slate-800">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h2 class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Material dari Gambar</h2>
+                </div>
+                <button type="button" onclick="document.getElementById('image-import-input').click()" class="w-full px-2 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-semibold text-cyan-300 transition">+ Impor gambar (PNG / JPG / WebP)</button>
+                <input id="image-import-input" type="file" accept="image/png,image/jpeg,image/webp" multiple onchange="handleImageImport(event)" class="hidden">
+                <p class="mt-1.5 text-[10px] text-slate-500 leading-snug">Dipakai sebagai wallpaper dinding, pola lantai, atau furnitur gambar.</p>
+                <div id="material-grid" class="grid grid-cols-4 gap-1.5 mt-2"></div>
+                <div id="material-actions" class="hidden mt-2 p-2 rounded-xl bg-slate-800/60 border border-slate-700/70 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="material-name" class="text-[11px] font-semibold text-slate-200 truncate">Material</span>
+                        <label class="flex items-center gap-1 text-[10px] text-slate-400">Ubin
+                            <input id="material-tile" type="number" min="10" max="1000" step="10" onchange="setMaterialTile(this.value)" class="w-14 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-white focus:outline-none"> cm
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button type="button" onclick="applyMaterialWalls('selected')" class="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200">Dinding terpilih</button>
+                        <button type="button" onclick="applyMaterialWalls('all')" class="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200">Semua dinding</button>
+                        <button type="button" onclick="applyMaterialFloor('selected')" class="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200">Lantai ruangan terpilih</button>
+                        <button type="button" onclick="applyMaterialFloor('all')" class="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200">Semua lantai</button>
+                        <button type="button" onclick="materialAsSprite()" class="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200">Jadi furnitur gambar</button>
+                        <button type="button" onclick="clearMaterialFrom()" class="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200">Lepas dari pilihan</button>
+                    </div>
+                    <button type="button" onclick="deleteActiveMaterial()" class="w-full py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-[10px] text-rose-300">Hapus gambar ini</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- WORKSPACE: 2D CANVAS & 3D VIEWPORT -->
+        <main class="flex-1 flex flex-col lg:flex-row relative overflow-hidden bg-slate-950">
+
+            <!-- MENU MELAYANG: pilihan lantai + pengaturan ruangan (muncul saat ruangan diklik) -->
+            <div id="floating-top" class="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none max-w-[94%]">
+                <div class="relative z-10 pointer-events-auto">
+                    <button id="level-btn" type="button" onclick="toggleLevelMenu()" class="flex items-center gap-2 pl-3 pr-2.5 py-1.5 rounded-full bg-slate-900/95 hover:bg-slate-800 border border-slate-600 shadow-xl backdrop-blur text-xs font-semibold text-white transition">
+                        <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5M3 16l9 5 9-5" /></svg>
+                        <span id="level-label">Lantai 1</span>
+                        <svg id="level-caret" class="w-3.5 h-3.5 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                    </button>
+                    <div id="level-menu" class="hidden absolute top-full mt-2 left-1/2 -translate-x-1/2 w-64 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5">
+                        <div id="level-list" class="max-h-64 overflow-y-auto"></div>
+                        <div class="border-t border-slate-800 mt-1 pt-1">
+                            <button id="level-add-btn" type="button" onclick="addLevel()" class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-slate-800 text-xs font-semibold text-emerald-400 transition">
+                                <span class="flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-sm leading-none">+</span>Lantai baru</span>
+                                <span class="text-[10px] font-normal text-slate-500">Maks. 6 lantai</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="room-popup" class="hidden pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-900/95 border border-slate-700 shadow-2xl backdrop-blur p-2">
+                    <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg px-2.5 py-1 min-w-[124px]">
+                        <span class="text-[10px] text-slate-400 block leading-tight">Jenis Ruangan</span>
+                        <select id="set-room-type" onchange="setSelectedRoomType(this.value)" class="w-full bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer">
+                            <option value="room" class="bg-slate-800">Ruangan</option>
+                            <option value="living" class="bg-slate-800">Ruang Tamu</option>
+                            <option value="bedroom" class="bg-slate-800">Kamar Tidur</option>
+                            <option value="kitchen" class="bg-slate-800">Dapur</option>
+                            <option value="dining" class="bg-slate-800">Ruang Makan</option>
+                            <option value="bathroom" class="bg-slate-800">Kamar Mandi</option>
+                            <option value="office" class="bg-slate-800">Ruang Kerja</option>
+                            <option value="hallway" class="bg-slate-800">Lorong</option>
+                            <option value="balcony" class="bg-slate-800">Balkon</option>
+                        </select>
+                    </label>
+                    <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg px-2.5 py-1 w-[92px]">
+                        <span class="text-[10px] text-slate-400 block leading-tight">Tinggi, cm</span>
+                        <input id="set-wall-height" type="number" min="200" max="500" step="5" onchange="setWallHeightCm(this.value)" class="w-full bg-transparent text-xs font-semibold text-white focus:outline-none">
+                    </label>
+                    <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg px-2.5 py-1 w-[104px]">
+                        <span class="text-[10px] text-slate-400 block leading-tight">Ketebalan, cm</span>
+                        <input id="set-wall-thick" type="number" min="5" max="60" step="1" onchange="setWallThicknessCm(this.value)" class="w-full bg-transparent text-xs font-semibold text-white focus:outline-none">
+                    </label>
+                    <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg px-2.5 py-1 w-[116px]">
+                        <span class="text-[10px] text-slate-400 block leading-tight">Tinggi lantai, cm</span>
+                        <input id="set-floor-h" type="number" min="0" max="120" step="5" onchange="setFlooringHeightCm(this.value)" class="w-full bg-transparent text-xs font-semibold text-white focus:outline-none">
+                    </label>
+                    <label class="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer px-1">
+                        <input id="set-hide-ceil" type="checkbox" onchange="setHideCeiling(this.checked)" class="w-4 h-4 accent-emerald-500 cursor-pointer">
+                        Sembunyikan plafon
+                    </label>
+                    <label class="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer px-1">
+                        <input id="set-hide-floor" type="checkbox" onchange="setHideFloor(this.checked)" class="w-4 h-4 accent-emerald-500 cursor-pointer">
+                        Sembunyikan lantai
+                    </label>
+                </div>
+            </div>
+
+            <!-- 2D EDITOR PANEL -->
+            <div id="pane-2d" class="relative flex-1 h-full border-b lg:border-b-0 lg:border-r border-slate-800 overflow-hidden bg-[#0b1120]">
+                <!-- Top Badge -->
+                <div class="absolute top-3 left-3 z-10 flex items-center gap-2 pointer-events-none">
+                    <span class="px-2.5 py-1 rounded-md bg-slate-900/90 border border-slate-700/80 text-[11px] font-semibold text-cyan-400 backdrop-blur-sm shadow">
+                        DENAH 2D (ATAS)
+                    </span>
+                    <span id="wall-drawing-badge" class="hidden px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-500/50 text-[11px] font-medium text-amber-300 backdrop-blur-sm">
+                        Klik titik akhir dinding (ESC untuk batal)
+                    </span>
+                </div>
+
+                <!-- 2D Zoom Controls -->
+                <div class="absolute bottom-3 left-3 z-10 flex items-center gap-1 bg-slate-900/90 border border-slate-700/80 rounded-lg p-1 backdrop-blur-sm">
+                    <button type="button" onclick="zoom2D(1.15)" class="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-800 text-slate-300 font-bold">+</button>
+                    <span id="zoom-label" class="text-[11px] text-slate-400 px-1.5">100%</span>
+                    <button type="button" onclick="zoom2D(0.85)" class="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-800 text-slate-300 font-bold">−</button>
+                    <button type="button" onclick="resetView2D()" class="px-2 h-7 text-[11px] rounded hover:bg-slate-800 text-cyan-400 border-l border-slate-700">Tengah</button>
+                </div>
+
+                <canvas id="canvas2d" class="w-full h-full cursor-crosshair"></canvas>
+
+                <!-- PLANNER 5D RADIAL QUICK-ACTION RING (ONLY VISIBLE WHEN ITEM IS SELECTED) -->
+                <div id="radial-popup" class="hidden radial-popup-ring" aria-label="Aksi Cepat Objek"></div>
+            </div>
+
+            <!-- 3D VISUALIZATION PANEL -->
+            <div id="pane-3d" class="relative flex-1 h-full overflow-hidden bg-slate-900">
+                <!-- Top Badge -->
+                <div class="absolute top-3 left-3 z-10 flex items-center gap-2 pointer-events-none">
+                    <span class="px-2.5 py-1 rounded-md bg-slate-900/85 border border-slate-700/80 text-[11px] font-semibold text-indigo-400 backdrop-blur-sm shadow">
+                        VISUALISASI 3D REAL-TIME
+                    </span>
+                </div>
+
+                <!-- 3D Camera Controls -->
+                <div class="absolute bottom-3 right-3 z-10 flex items-center gap-2">
+                    <button id="btn-night" type="button" onclick="toggleNightMode()" title="Simulasi malam: lampu yang dipasang menyala" class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 backdrop-blur-sm shadow flex items-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
+                        <span>Malam</span>
+                    </button>
+                    <button type="button" onclick="focusSelected3D()" title="Zoom ke objek terpilih" class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 backdrop-blur-sm shadow flex items-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path stroke-linecap="round" d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+                        Fokus
+                    </button>
+                    <button type="button" onclick="fitAll3D()" title="Tampilkan seluruh bangunan" class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 backdrop-blur-sm shadow flex items-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                        Semua
+                    </button>
+                    <button type="button" onclick="resetCamera3D()" class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 backdrop-blur-sm shadow flex items-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Reset Kamera
+                    </button>
+                </div>
+
+                <div id="container3d" class="w-full h-full"></div>
+
+                <!-- Menu radial aksi cepat untuk objek terpilih di 3D -->
+                <div id="radial-popup-3d" class="hidden radial-popup-ring" aria-label="Aksi Cepat Objek 3D"></div>
+            </div>
+
+            <!-- FLOATING INSPECTOR PANEL (ONLY VISIBLE WHEN AN ITEM IS SELECTED) -->
+            <div id="inspector-panel" class="hidden absolute top-3 right-3 z-30 w-72 max-h-[85vh] overflow-y-auto bg-slate-900/95 border border-slate-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3">
+                    <div>
+                        <span class="text-[10px] uppercase tracking-wider text-cyan-400 font-semibold block">Properti Objek</span>
+                        <h3 id="insp-name" class="text-sm font-bold text-white">Sofa Minimalis</h3>
+                    </div>
+                    <button type="button" onclick="deselectAll()" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="space-y-3 text-xs">
+                    <div class="flex justify-between text-slate-300 bg-slate-800/70 px-2.5 py-1.5 rounded-lg">
+                        <span class="text-slate-400">Info:</span>
+                        <span id="insp-dim" class="font-medium">2.0m × 0.9m</span>
+                    </div>
+
+                    <!-- FURNITURE CUSTOMIZATION -->
+                    <div id="insp-furniture-group" class="hidden space-y-3">
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                                <span class="text-[10px] text-slate-400 block">Lebar (cm)</span>
+                                <input id="insp-furn-w" type="number" min="5" max="3000" step="5" onchange="updateSelectedFurnitureDims()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                            </label>
+                            <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                                <span class="text-[10px] text-slate-400 block">Dalam (cm)</span>
+                                <input id="insp-furn-d" type="number" min="1" max="3000" step="5" onchange="updateSelectedFurnitureDims()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                            </label>
+                            <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                                <span class="text-[10px] text-slate-400 block">Tinggi (cm)</span>
+                                <input id="insp-furn-h" type="number" min="2" max="800" step="5" onchange="updateSelectedFurnitureDims()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                            </label>
+                        </div>
+
+                        <div id="insp-power-wrap" class="hidden space-y-1.5">
+                            <button type="button" id="insp-power-btn" onclick="toggleItemPower()"></button>
+                            <div id="insp-all-lamps" class="hidden grid grid-cols-2 gap-1.5">
+                                <button type="button" onclick="setAllLamps(true)" class="py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-semibold transition">Nyalakan semua lampu</button>
+                                <button type="button" onclick="setAllLamps(false)" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-[11px] font-semibold transition">Matikan semua lampu</button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between mb-1">
+                                <span class="text-slate-400">Elevasi / Levitation:</span>
+                                <span id="insp-lev-val" class="font-semibold text-cyan-400">0 cm</span>
+                            </div>
+                            <input id="insp-lev-slider" type="range" min="0" max="200" step="5" value="0" oninput="updateSelectedLevitation(this.value)" class="w-full accent-cyan-400 cursor-pointer">
+                        </div>
+
+                        <div>
+                            <span class="text-slate-400 block mb-1.5">Warna Furnitur:</span>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="setSelectedFurnitureColor('#475569')" class="w-6 h-6 rounded-full border border-slate-500" style="background:#475569"></button>
+                                <button type="button" onclick="setSelectedFurnitureColor('#b45309')" class="w-6 h-6 rounded-full border border-slate-500" style="background:#b45309"></button>
+                                <button type="button" onclick="setSelectedFurnitureColor('#0284c7')" class="w-6 h-6 rounded-full border border-slate-500" style="background:#0284c7"></button>
+                                <button type="button" onclick="setSelectedFurnitureColor('#15803d')" class="w-6 h-6 rounded-full border border-slate-500" style="background:#15803d"></button>
+                                <button type="button" onclick="setSelectedFurnitureColor('#e2e8f0')" class="w-6 h-6 rounded-full border border-slate-500" style="background:#e2e8f0"></button>
+                                <input id="insp-furn-color" type="color" onchange="setSelectedFurnitureColor(this.value)" class="w-7 h-6 rounded bg-transparent cursor-pointer border-0">
+                            </div>
+                        </div>
+
+                        <div id="insp-rotation-group">
+                            <div class="flex justify-between mb-1">
+                                <span class="text-slate-400">Rotasi Sudut:</span>
+                                <span id="insp-rot-val" class="font-semibold text-cyan-400">0°</span>
+                            </div>
+                            <input id="insp-rot-slider" type="range" min="0" max="360" step="15" value="0" oninput="updateSelectedRotation(this.value)" class="w-full accent-indigo-500 cursor-pointer">
+                            <button type="button" onclick="mirrorSelectedFurniture()" class="w-full mt-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px]">⇋ Cermin kiri-kanan (Mirror)</button>
+                            <div class="flex gap-1.5 mt-1.5">
+                                <button type="button" onclick="rotateSelectedBy(-45)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">-45°</button>
+                                <button type="button" onclick="rotateSelectedBy(45)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">+45°</button>
+                                <button type="button" onclick="rotateSelectedBy(90)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">+90°</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- DOOR & WINDOW CUSTOMIZATION -->
+                    <div id="insp-opening-group" class="hidden space-y-3">
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                                <span class="text-[10px] text-slate-400 block">Lebar (cm)</span>
+                                <input id="insp-op-w" type="number" min="40" max="360" step="5" onchange="updateSelectedOpeningProps()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                            </label>
+                            <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                                <span class="text-[10px] text-slate-400 block">Tinggi (cm)</span>
+                                <input id="insp-op-h" type="number" min="40" max="260" step="5" onchange="updateSelectedOpeningProps()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                            </label>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between mb-1">
+                                <span class="text-slate-400">Posisi di Dinding:</span>
+                                <span id="insp-op-pos-val" class="font-semibold text-cyan-400">50%</span>
+                            </div>
+                            <input id="insp-op-pos" type="range" min="2" max="98" step="1" value="50" oninput="updateSelectedOpeningPos(this.value)" class="w-full accent-indigo-500 cursor-pointer">
+                        </div>
+
+                        <div id="insp-op-sill-wrap">
+                            <div class="flex justify-between mb-1">
+                                <span class="text-slate-400">Tinggi Ambang / Sill:</span>
+                                <span id="insp-op-sill-val" class="font-semibold text-cyan-400">95 cm</span>
+                            </div>
+                            <input id="insp-op-sill" type="range" min="0" max="180" step="5" value="95" oninput="updateSelectedOpeningSill(this.value)" class="w-full accent-cyan-400 cursor-pointer">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="flex items-center justify-between bg-slate-800/70 px-2.5 py-1.5 rounded-lg">
+                                <span class="text-slate-300">Kusen</span>
+                                <input id="insp-op-frame-color" type="color" onchange="updateSelectedOpeningProps()" class="w-6 h-5 rounded bg-transparent border-0 cursor-pointer">
+                            </label>
+                            <label class="flex items-center justify-between bg-slate-800/70 px-2.5 py-1.5 rounded-lg">
+                                <span class="text-slate-300">Daun/Kaca</span>
+                                <input id="insp-op-fill-color" type="color" onchange="updateSelectedOpeningProps()" class="w-6 h-5 rounded bg-transparent border-0 cursor-pointer">
+                            </label>
+                        </div>
+
+                        <label class="block bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                            <span class="text-[10px] text-slate-400 block">Model</span>
+                            <select id="insp-op-style" onchange="setSelectedOpeningStyle(this.value)" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5"></select>
+                        </label>
+
+                        <label id="insp-op-svg-wrap" class="hidden block bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                            <span class="text-[10px] text-slate-400 block">Gaya (aset SVG)</span>
+                            <select id="insp-op-svg" onchange="setSelectedOpeningAsset(this.value)" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5"></select>
+                        </label>
+
+                        <div id="insp-op-door-flips" class="grid grid-cols-2 gap-1.5">
+                            <button type="button" onclick="flipSelectedOpening()" title="Balik arah ayunan: ke dalam atau ke luar" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition">⇅ Ayunan</button>
+                            <button type="button" onclick="flipSelectedOpeningHinge()" title="Balik engsel: kiri atau kanan" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition">⇄ Engsel</button>
+                        </div>
+                    </div>
+
+                    <!-- WALL CUSTOMIZATION -->
+                    <div id="insp-wall-group" class="hidden space-y-3">
+                        <label class="block bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                            <span class="text-[10px] text-slate-400 block">Panjang dinding (cm)</span>
+                            <input id="insp-wall-len" type="number" min="25" max="3000" step="5" onchange="updateSelectedWallLength()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                        </label>
+                        <label class="block bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                            <span class="text-[10px] text-slate-400 block">Tinggi dinding (cm)</span>
+                            <input id="insp-wall-height" type="number" min="20" max="1000" step="10" onchange="updateSelectedWallHeight()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                        </label>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <label class="bg-slate-800/80 border border-slate-700/70 rounded-lg p-1.5">
+                                <span class="text-[10px] text-slate-400 block">Ketebalan (cm)</span>
+                                <input id="insp-wall-thick" type="number" min="5" max="60" step="1" onchange="updateSelectedWallThickness()" class="w-full bg-transparent text-white font-semibold focus:outline-none mt-0.5">
+                            </label>
+                            <label class="flex items-center justify-between bg-slate-800/70 px-2.5 py-1.5 rounded-lg">
+                                <span class="text-slate-300">Warna</span>
+                                <input id="insp-wall-color" type="color" onchange="setSelectedWallColor(this.value)" class="w-6 h-5 rounded bg-transparent border-0 cursor-pointer">
+                            </label>
+                        </div>
+                        <label class="flex items-center gap-2 bg-slate-800/70 px-2.5 py-1.5 rounded-lg cursor-pointer">
+                            <input id="insp-wall-hidden" type="checkbox" onchange="toggleSelectedWallHidden()" class="w-4 h-4 accent-emerald-500 cursor-pointer">
+                            <span class="text-slate-200">Sembunyikan dinding di 3D</span>
+                        </label>
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <button type="button" onclick="addOpeningToSelectedWall('door')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition">+ Pintu</button>
+                            <button type="button" onclick="addOpeningToSelectedWall('window')" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition">+ Jendela</button>
+                            <button type="button" onclick="splitSelectedWall()" title="Tambah titik sudut pada dinding ini" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition">+ Sudut</button>
+                        </div>
+                    </div>
+
+                    <button id="insp-delete-btn" type="button" onclick="deleteSelected()" class="w-full py-2 mt-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-semibold flex items-center justify-center gap-1.5 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Hapus Objek
+                    </button>
+                </div>
+            </div>
+
+            <!-- PENAMPIL PANORAMA 360° -->
+            <div id="pano-modal" class="hidden fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4">
+                <div class="w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+                    <div class="flex items-center justify-between px-4 py-2.5 border-b border-slate-800">
+                        <span class="text-sm font-semibold text-white">Panorama 360° <span class="text-[11px] font-normal text-slate-400">· seret untuk melihat sekeliling, roda mouse untuk zoom</span></span>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="downloadPano('png')" class="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-xs font-semibold text-cyan-200">Unduh PNG</button>
+                            <button type="button" onclick="downloadPano('jpg')" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200">Unduh JPG</button>
+                            <button type="button" onclick="closePanoViewer()" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white" aria-label="Tutup">✕</button>
+                        </div>
+                    </div>
+                    <div id="pano-host" class="w-full aspect-video bg-black"></div>
+                </div>
+            </div>
+
+            <!-- PROGRES PEREKAMAN WALKTHROUGH -->
+            <div id="record-overlay" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[60] w-80 rounded-2xl bg-slate-900/95 border border-slate-700 shadow-2xl p-3">
+                <div class="flex items-center justify-between mb-2">
+                    <span id="record-label" class="text-xs font-semibold text-white">Merekam…</span>
+                    <button type="button" onclick="if (walkthroughJob) walkthroughJob.cancel = true" class="px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] text-rose-200">Batal</button>
+                </div>
+                <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden"><div id="record-bar" class="h-full w-0 bg-cyan-400"></div></div>
+                <p class="mt-1.5 text-[10px] text-slate-400">Biarkan tab ini tetap terbuka sampai selesai.</p>
+            </div>
+
+            <!-- TOAST NOTIFICATION (Replaces alert) -->
+            <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-800 border border-cyan-500/50 text-xs font-medium text-white shadow-2xl flex items-center gap-2 transition-all">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+                <span id="toast-msg">Notifikasi</span>
+            </div>
+
+        </main>
+    </div>
+
+    <script src="./js/app.js"></script>
+    <script src="./js/rk-ui.js"></script>
+    <script src="./js/rk-assets.js"></script>
+    <script src="./js/rk-assets2.js"></script>
+    <script src="./js/rk-light.js"></script>
+    <script src="./js/rk-plan.js"></script>
+    <script src="./js/rk-trace.js"></script>
+    <script src="./js/rk-tools.js"></script>
+</body>
+</html>
