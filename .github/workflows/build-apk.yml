@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+defaults:
+  run:
+    working-directory: ruangku-android
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -21,9 +24,9 @@ jobs:
       - name: Sinkron berkas web
         run: npx cap sync android
       - name: Bangun APK
-        working-directory: android
+        working-directory: ruangku-android/android
         run: chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: RuangKu-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ruangku-android/android/app/build/outputs/apk/debug/app-debug.apk
